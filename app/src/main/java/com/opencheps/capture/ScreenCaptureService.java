@@ -476,13 +476,14 @@ public class ScreenCaptureService extends Service {
         }
         if (emptiedCount == 1 && filledCount == 1 && filledPos != null) {
             char arrived = curr[filledPos[0]][filledPos[1]];
-            if (Character.isUpperCase(arrived) == Character.isUpperCase(emptiedPiece)
-                    && arrived != emptiedPiece) {
-                boolean isPromotion = Character.toLowerCase(emptiedPiece) == 'p'
-                        && (filledPos[0] == 0 || filledPos[0] == 7);
-                if (!isPromotion) {
-                    curr[filledPos[0]][filledPos[1]] = emptiedPiece;
-                }
+            boolean isPromotion = Character.toLowerCase(emptiedPiece) == 'p'
+                    && (filledPos[0] == 0 || filledPos[0] == 7);
+            // A moving piece can be briefly misclassified on its destination square
+            // because Chess.com animates the piece and highlights the last move.
+            // For a one-source/one-destination quiet move, trust the piece that left
+            // the source square unless this is a genuine promotion.
+            if (!isPromotion && arrived != emptiedPiece) {
+                curr[filledPos[0]][filledPos[1]] = emptiedPiece;
             }
         }
         return curr;
