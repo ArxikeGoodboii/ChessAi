@@ -19,6 +19,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int PICK_FILE=41;
     private LinearLayout root, content;
     private TextView status;
+    private ProgressBar progress;
     private String jsonText="";
     private JSONObject data;
     private EditText searchBox;
@@ -41,17 +42,20 @@ public class MainActivity extends AppCompatActivity {
         Button pick=new Button(this); pick.setText("OPEN TIKTOK EXPORT (.zip or .json)"); root.addView(pick);
         pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/zip","application/json","application/octet-stream"});startActivityForResult(i,PICK_FILE);});
         status=text("Choose your TikTok data export to begin.",14,0xffd5deeb);root.addView(status);
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.GONE);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(8)));
         ScrollView sv=new ScrollView(this); content=new LinearLayout(this);content.setOrientation(1);sv.addView(content);root.addView(sv,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent dataIntent){
         super.onActivityResult(requestCode,resultCode,dataIntent);
         if(requestCode==PICK_FILE&&resultCode==Activity.RESULT_OK&&dataIntent!=null){
-            Uri uri=dataIntent.getData(); status.setText("Reading export…");
+            Uri uri=dataIntent.getData(); status.setText("Opening export…");progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);
             new Thread(()->{try{
-                String s=readDocument(uri); JSONObject obj=new JSONObject(s);
+                String s=readDocument(uri);
+                runOnUiThread(()->{status.setText("Parsing JSON… (large exports can take a little while)");progress.setIndeterminate(false);progress.setProgress(95);});
+                JSONObject obj=new JSONObject(s);
                 runOnUiThread(()->showData(s,obj));
-            }catch(Exception e){runOnUiThread(()->status.setText("Could not read file: "+e.getMessage()));}});
+            }catch(Exception e){runOnUiThread(()->{status.setText("Could not read file: "+e.getMessage());progress.setVisibility(View.GONE);});}}).start();
         }
     }
     private String readDocument(Uri uri)throws Exception{
@@ -63,7 +67,12 @@ public class MainActivity extends AppCompatActivity {
         ZipEntry entry; ByteArrayOutputStream out=new ByteArrayOutputStream();
         while((entry=zis.getNextEntry())!=null){
             if(entry.getName().toLowerCase().endsWith("user_data_tiktok.json")){
-                byte[] buf=new byte[65536];int n;while((n=zis.read(buf))!=-1)out.write(buf,0,n);
+                long total=entry.getSize(),done=0,lastUpdate=0;
+                if(total>0)runOnUiThread(()->{progress.setIndeterminate(false);progress.setProgress(0);status.setText("Extracting TikTok JSON… 0%");});
+                else runOnUiThread(()->{progress.setIndeterminate(true);status.setText("Extracting TikTok JSON…");});
+                byte[] buf=new byte[65536];int n;while((n=zis.read(buf))!=-1){out.write(buf,0,n);done+=n;
+                    if(total>0&&(done-lastUpdate>=262144||done==total)){lastUpdate=done;final int pct=(int)Math.min(94,done*94/total);runOnUiThread(()->{progress.setProgress(pct);status.setText("Extracting TikTok JSON… "+pct*100/94+"%");});}
+                }
                 zis.close();return out.toString("UTF-8");
             }
         }
@@ -80,7 +89,7 @@ public class MainActivity extends AppCompatActivity {
         return n;
     }
     private void showData(String s,JSONObject obj){
-        jsonText=s;data=obj;content.removeAllViews();status.setText("Loaded successfully • "+(s.length()/1024)+" KB of JSON");
+        jsonText=s;data=obj;content.removeAllViews();status.setText("Loaded successfully • "+(s.length()/1024)+" KB of JSON");progress.setIndeterminate(false);progress.setProgress(100);progress.setVisibility(View.GONE);
         addCard("OVERVIEW","Top-level sections: "+obj.length()+"\nTotal nested list entries: "+String.format("%,d",countItems(obj)));
         java.util.Iterator<String> keys=obj.keys();
         while(keys.hasNext()){
